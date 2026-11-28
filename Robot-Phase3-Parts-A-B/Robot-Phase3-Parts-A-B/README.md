@@ -1,26 +1,88 @@
-# Elegoo V4 Robot Phase 3 Parts A and B
+# Elegoo V4 Robot — Phase 3
 
-## Open and run the project
+CSCI 4490U | Alex Kurmiah and Richard Wu
 
-1. Open `Robot-Phase3-Parts-A-B.iml.json` in the [course IML editor](https://prof-rapos.github.io/iml/).
-2. Regenerate both Arduino sketches from an extracted copy of this folder with Python 3:
+This project extends the Phase 2 Arduino generator with model-driven controller behaviour. The IML model defines the robot structure, protocols, ports, controller state machines and two instance models. Arduino sketches are generated from this model, not maintained by hand.
 
-   ```bash
-   python generate.py Robot-Phase3-Parts-A-B.iml.json sketches
-   ```
+## Requirements
 
-3. In the Arduino IDE, install FastLED, open a scenario sketch from its folder under `sketches/`, select the Arduino Uno and your robot's port, and upload. Open the Serial Monitor at 9600 baud to see the `STATE` and `LOG` messages. Follow the assignment's instruction to test with the wheels lifted first.
+- Python 3.9 or newer (standard library only)
+- Arduino IDE with Arduino AVR Boards and the FastLED library
+- Elegoo V4 robot / Arduino Uno for hardware testing
+- [IML Modeling Tool](https://prof-rapos.github.io/iml/) for inspecting or editing the model
 
-## What the files do
+## Generate both sketches
 
-- `Robot-Phase3-Parts-A-B.iml.json` contains the metamodel and both scenario instances, including the structural links, protocols, matching ports, and the two controller state machines. The controller subclasses declare their own ports so the IML editor can resolve the connectors directly.
-- `model_reader.py` resolves instance values, inherited attributes, structural links, and the parts bound to controller ports. `generate.py` produces the hardware functions. `behaviour.py` translates the model's transitions, guards and actions into Arduino code, using the bound hardware functions for commands. Both sketches are generated from this model.
-- The button uses pin 2 with `INPUT_PULLUP`. The generated loop samples it every 20 ms and sends one event per sampled released-to-pressed change. The line tracker keeps its earlier dark checks and adds raw left, centre and right analog reads. The distance signal carries whole centimetres, with 0 reserved for a missing echo.
-- Scenario E starts with a red LED, drives after a button press, turns right when it detects a valid reading at or below 15 cm, and stops if five seconds of driving elapse. Scenario F uses the raw centre reading and turns left when that reading is above 750. Both turns use the modeled angle multiplied by 8 ms. The 90-degree setting gives a 720 ms turn.
+Open a terminal in the folder containing `generate.py` and run:
 
-The V4 pin assignments are from the Phase 2 hardware model and match the pin definitions in [ELEGOO's V4 driver header](https://github.com/elegooofficial/ELEGOO-Smart-Robot-Car-Kit-V4.0-New/blob/main/DeviceDriverSet.h). The sketches were compiled for Arduino Uno with Arduino AVR Boards 1.8.8 and FastLED 3.9.15. The behaviour was checked with simulated inputs.
+```bash
+python generate.py Robot-Phase3-Parts-A-B.iml.json sketches
+```
 
-## Two behavioural well-formedness rules
+The command regenerates both files:
 
-1. **Reachability.** Every named state must have a directed path from its controller's initial pseudostate. An isolated state or isolated cycle violates this rule.
-2. **Non-overlapping guards.** Two transitions from the same state with the same port and signal must have mutually exclusive guards. An empty guard is true, so it overlaps any other guard that can evaluate to true on that trigger.
+- `sketches/ScenarioE_ObstacleTurn/ScenarioE_ObstacleTurn.ino`
+- `sketches/ScenarioF_BlackFloorTurn/ScenarioF_BlackFloorTurn.ino`
+
+Change the model or generator, not the generated sketches, when making corrections.
+
+## Project files
+
+| File | Purpose |
+|---|---|
+| `Robot-Phase3-Parts-A-B.iml.json` | Meta-model, protocols, ports, behaviours and both instance models |
+| `model_reader.py` | Resolves model IDs, inherited attributes and ports, links and hardware bindings |
+| `generate.py` | Generates hardware templates, setup and loop, and writes Arduino sketches |
+| `behaviour.py` | Translates state machines, guards, actions, events, timing and logging into C++ |
+| `sketches/` | Generated Arduino sketches |
+| `Phase3_ModelingReport.pdf` | Full report exported from IML |
+| `Phase3_DesignChoices.pdf` | Language and generator design decisions and well-formedness rules |
+
+## Scenarios
+
+| Setting | E: ObstacleTurn | F: BlackFloorTurn |
+|---|---|---|
+| Robot | TurnBot | TapeBot |
+| Cruise / turn speed | 130 / 100 | 110 / 90 |
+| Sensor | Distance, 50 ms | Line tracker, 20 ms |
+| Turn trigger | 0 < distance <= 15 cm | Raw centre reading > 750 |
+| Turn direction | Right | Left |
+| Turn duration | 90 × 8 = 720 ms | 90 × 8 = 720 ms |
+
+Both start Idle with stopped motors and red LEDs. A button press starts Driving (green LEDs); another press while Driving returns to Idle. Turning uses yellow LEDs and returns to Driving after the turn timer. Scenario E also returns to Idle after five seconds of uninterrupted Driving, logging `time up`. Scenario F turns again if the centre reading remains above the threshold. The button is on pin 2 and polled every 20 ms.
+
+## Compile and run
+
+1. Install FastLED through Arduino IDE Library Manager.
+2. Open either generated `.ino` file and select **Arduino Uno**.
+3. Click Verify to compile. Repeat for the other sketch.
+4. Connect the robot, select its serial port and upload the chosen sketch.
+5. Test with wheels lifted first, then use a clear floor area for the demonstration. Ensure motor battery power is available.
+6. Open Serial Monitor at **9600 baud**. Press the button and present an obstacle within 15 cm (E), or black tape under the centre sensor (F). Confirm black tape reads above the threshold and the normal floor below it before recording; change the model and regenerate if necessary.
+
+Example expected Scenario E output (not a hardware test record):
+
+```text
+STATE Controller1 init -> Idle
+STATE Controller1 Idle -> Driving
+STATE Controller1 Driving -> Turning
+LOG Controller1: turning right
+STATE Controller1 Turning -> Driving
+LOG Controller1: time up
+STATE Controller1 Driving -> Idle
+```
+
+## Validation
+
+Both instance models and the meta-model show Valid Conformance in IML. Both generated sketches compiled successfully on Arduino Uno without manual edits:
+
+| Sketch | Program storage | Global memory |
+|---|---:|---:|
+| Scenario E | 8,124 bytes | 324 bytes |
+| Scenario F | 7,072 bytes | 324 bytes |
+
+To check model-driven generation, use a temporary copy of the IML file, change a controller attribute, transition target or entry action, then regenerate and inspect the resulting C++. Insert an unsupported action such as `unsupportedFunction();` to check that the generator rejects it. Restore the original model before submission. Hardware operation and video must be verified separately.
+
+## Design constraints
+
+Every state must be reachable from the initial state. Guards on transitions from the same state with the same trigger must be mutually exclusive. These are manual model well-formedness rules. The generated controller checks guards in file order, uses a single replaceable timer and direct sensor event calls, and does not use `delay()` in its loop. The ultrasonic read uses a bounded `pulseIn()` call and microsecond trigger pulses.
